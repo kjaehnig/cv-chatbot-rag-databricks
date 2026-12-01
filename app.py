@@ -341,11 +341,11 @@ with st.sidebar:
                            "notebook been run?")
         except Exception as e:  # noqa: BLE001
             st.error(f"Retrieval failed: {e}")
-   if st.button("Embedding Model"):
-      st.write(f"{EMBED_MODEL}")
+    if st.button("Embedding Model"):
+       st.write(f"{EMBED_MODEL}")
       
-   if st.button("Chat Model"):
-      st.write(f"{CHAT_MODEL}")
+    if st.button("Chat Model"):
+       st.write(f"{CHAT_MODEL}")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
