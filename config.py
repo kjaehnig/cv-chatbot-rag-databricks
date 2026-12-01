@@ -1,8 +1,8 @@
 """Configuration for the Career RAG chatbot on Databricks."""
 
 # --- Author ---
-AUTHOR_NAME = "Karl Jaehnigk"
-AUTHOR_CITATION_PATTERNS = [r"Jaehnigk", r"J\." + r"\s*Jaehnigk"]
+AUTHOR_NAME = "Karl Jaehnig"
+AUTHOR_CITATION_PATTERNS = [r"Jaehnig", r"J\." + r"\s*Jaehnig"]
 
 # --- Databricks resources ---
 CHUNKS_TABLE = "career_rag.portfolio.chunks"
@@ -12,7 +12,7 @@ VS_ENDPOINT = "career-rag-endpoint"
 # Managed-embedding endpoint used by the Vector Search index
 EMBED_MODEL = "databricks-gte-large-en"
 # Chat model service (Unity Gateway) — replaces the local GGUF model
-CHAT_MODEL = "system.ai.meta-llama-3-1-8b-instruct"
+CHAT_MODEL = "system.ai.databricks-qwen35-122b-a10b"
 
 # --- RAG params ---
 TOP_K = 5
