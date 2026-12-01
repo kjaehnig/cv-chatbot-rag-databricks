@@ -12,7 +12,7 @@ VS_ENDPOINT = "career-rag-endpoint"
 # Managed-embedding endpoint used by the Vector Search index
 EMBED_MODEL = "databricks-gte-large-en"
 # Chat model service (Unity Gateway) — replaces the local GGUF model
-CHAT_MODEL = "system.ai.databricks-qwen35-122b-a10b"
+CHAT_MODEL = "system.ai.databricks-deepseek-v4-1-flash"
 
 # --- RAG params ---
 TOP_K = 5
