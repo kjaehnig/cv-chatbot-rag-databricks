@@ -16,7 +16,7 @@ EMBED_MODEL = "databricks-gte-large-en"
 CHAT_MODEL = "system.ai.databricks-deepseek-v4-1-flash"
 # --- RAG params ---
 TOP_K = 5
-MAX_TOKENS = 700
+MAX_TOKENS = 1024
 
 # Sections excluded from retrieval by default. These don't describe
 # what Karl can actually do. (In Databricks this is enforced by the
