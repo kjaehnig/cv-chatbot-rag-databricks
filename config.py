@@ -13,7 +13,7 @@ VS_ENDPOINT = "career-rag-endpoint"
 EMBED_MODEL = "databricks-gte-large-en"
 # Chat model service (Unity Gateway) — replaces the local GGUF model
 # CHAT_MODEL = "system.ai.meta-llama-3-1-8b-instruc"
-CHAT_MODEL = "system.ai.qwen35-122b-a10b"
+CHAT_MODEL = "system.ai.qwen3-next-80b-a3b-instruct"
 # --- RAG params ---
 TOP_K = 5
 MAX_TOKENS = 1024
