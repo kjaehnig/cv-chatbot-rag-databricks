@@ -284,10 +284,10 @@ def build_messages(query: str, chunks, metas):
 
 def generate(system: str, user: str) -> str:
     w = get_workspace_client()
-    resp = requests.post(
-        f"{w.config.host.rstrip('/')}/ai-gateway/mlflow/v1/chat/completions",
-        headers={**w.config.authenticate(), "Content-Type": "application/json"},
-        json={
+    resp = w.api_client.do(
+        "POST",
+        "/ai-gateway/mlflow/v1/chat/completions",
+        body={
             "model": CHAT_MODEL,
             "messages": [
                 {"role": "system", "content": system},
@@ -297,10 +297,8 @@ def generate(system: str, user: str) -> str:
             "temperature": 0.15,
             "top_p": 0.9,
         },
-        timeout=120,
     )
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    return resp["choices"][0]["message"]["content"]
 
 
 def answer(query: str):
