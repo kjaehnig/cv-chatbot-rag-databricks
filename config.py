@@ -16,7 +16,7 @@ EMBED_MODEL = "databricks-gte-large-en"
 CHAT_MODEL = "system.ai.qwen3-next-80b-a3b-instruct"
 # --- RAG params ---
 TOP_K = 5
-MAX_TOKENS = 1024
+MAX_TOKENS = 2048
 
 # Sections excluded from retrieval by default. These don't describe
 # what Karl can actually do. (In Databricks this is enforced by the
