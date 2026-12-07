@@ -1,0 +1,55 @@
+# Keeps the Databricks App "career-rag-chatbot" running.
+# Runs every 6 hours: if the app compute is stopped it starts it,
+# if the app itself is not RUNNING it redeploys the app's source.
+#
+# Required GitHub repo secrets (Settings > Secrets and variables > Actions):
+#   DATABRICKS_HOST           e.g. https://dbc-897abd4a-76bf.cloud.databricks.com
+#   DATABRICKS_CLIENT_ID      application ID (UUID) of the keep-alive service principal
+#   DATABRICKS_CLIENT_SECRET  an OAuth secret for that service principal
+name: Keep career-rag-chatbot running
+
+on:
+  schedule:
+    # every 6 hours at an off-peak minute (GitHub throttles :00 runs)
+    - cron: "23 */6 * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Ensure app is running
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          APP="career-rag-chatbot"
+
+          json="$(databricks apps get "$APP" --output JSON)"
+          compute="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["compute_status"]["state"])')"
+          appstate="$(printf '%s' "$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["app_status"]["state"])')"
+          echo "compute=$compute app=$appstate"
+
+          if [ "$compute" = "STOPPED" ]; then
+            echo "Compute is STOPPED — starting compute, then deploying the app…"
+            databricks apps start "$APP" --timeout 20m
+            databricks apps deploy "$APP" --timeout 20m
+          elif [ "$appstate" != "RUNNING" ]; then
+            echo "App is not RUNNING (state: $appstate) — redeploying…"
+            databricks apps deploy "$APP" --timeout 20m
+          else
+            echo "App is RUNNING — nothing to do."
+          fi
+
+      - name: Verify app responds
+        run: |
+          curl -fsS -o /dev/null --max-time 120 \
+            https://career-rag-chatbot-1761161597767507.aws.databricksapps.com/
+          echo "App URL responded successfully."
