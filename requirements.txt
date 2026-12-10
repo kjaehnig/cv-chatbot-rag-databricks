@@ -1,3 +1,2 @@
 streamlit
-databricks-sdk>=0.100
 requests
