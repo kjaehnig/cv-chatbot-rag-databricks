@@ -1,18 +1,24 @@
-"""Career RAG chatbot — Databricks port of the local Streamlit app.
+"""Career RAG chatbot — public-facing version.
 
+Frontend: Streamlit (hosted outside Databricks, e.g. Streamlit Community
+Cloud — no Databricks login required by visitors).
 Retrieval: Databricks Vector Search, hybrid semantic + keyword mode
 (replacing ChromaDB and the manual entity-lock keyword pass).
-Generation: system.ai.meta-llama-3-1-8b-instruct via Unity Gateway
-(replacing the local Qwen2.5-1.5B GGUF / llama.cpp model).
+Generation: system.ai chat models via Unity Gateway.
+
+Authentication: OAuth M2M client credentials for the `career-rag-public`
+service principal — read-only access, configured for Streamlit secrets.
 """
 import re
+import time
+import traceback
 
 import requests
 import streamlit as st
 
-from databricks.sdk import WorkspaceClient
-
-from config import AUTHOR_NAME, INDEX_NAME, TOP_K, MAX_TOKENS, CHAT_MODEL, EMBED_MODEL
+from config import (AUTHOR_NAME, INDEX_NAME, TOP_K, MAX_TOKENS, CHAT_MODEL,
+                   MAX_QUESTION_CHARS, SESSION_MAX_QUESTIONS,
+                   GLOBAL_MAX_PER_MINUTE)
 
 # ---------------------------------------------------------------------------
 # Prompt rules (ported from the local agent.py)
@@ -237,26 +243,84 @@ def _wants_list(q: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Databricks: retrieval (Vector Search) + generation (Unity Gateway)
+# Databricks backend — M2M OAuth (career-rag-public service principal).
+# Credentials come from Streamlit secrets on hosted Streamlit, or from
+# DATABRICKS_HOST / DATABRICKS_CLIENT_ID / DATABRICKS_CLIENT_SECRET env
+# vars for local runs. Never hardcode them here.
 # ---------------------------------------------------------------------------
+def _credentials():
+    try:
+        sec = st.secrets["databricks"]
+        return sec["host"], sec["client_id"], sec["client_secret"]
+    except Exception:  # no secrets file → local env vars
+        import os
+        return (
+            os.environ["DATABRICKS_HOST"],
+            os.environ["DATABRICKS_CLIENT_ID"],
+            os.environ["DATABRICKS_CLIENT_SECRET"],
+        )
+
+
+class M2MBackend:
+    """Client-credentials token holder with expiry-based refresh."""
+
+    def __init__(self):
+        host, client_id, client_secret = _credentials()
+        self.host = host.rstrip("/")
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self._token = None
+        self._expires_at = 0.0
+
+    def _mint(self):
+        resp = requests.post(
+            f"{self.host}/oidc/v1/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": self.client_id,
+                "client_secret": self.client_secret,
+                "scope": "all-apis",  # required even for unrestricted secrets
+            },
+            timeout=30,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        self._token = body["access_token"]
+        self._expires_at = time.time() + float(body.get("expires_in", 3600))
+        return self._token
+
+    def token(self):
+        if self._token is None or time.time() >= self._expires_at - 60:
+            return self._mint()
+        return self._token
+
+    def auth_header(self):
+        return {"Authorization": f"Bearer {self.token()}"}
+
+
 @st.cache_resource(show_spinner=False)
-def get_workspace_client() -> WorkspaceClient:
-    return WorkspaceClient()
+def get_backend() -> M2MBackend:
+    return M2MBackend()
 
 
 def retrieve(query: str):
     """Hybrid (semantic + BM25 keyword) retrieval — replaces ChromaDB
     similarity plus the manual entity-lock keyword pass."""
-    w = get_workspace_client()
-    resp = w.vector_search_indexes.query_index(
-        index_name=INDEX_NAME,
-        columns=["chunk_id", "source", "section", "provenance", "content"],
-        query_text=query,
-        num_results=TOP_K,
-        query_type="HYBRID",
-        filters_json='{"high_signal": true}',
+    backend = get_backend()
+    resp = requests.post(
+        f"{backend.host}/api/2.0/vector-search/indexes/{INDEX_NAME}/query",
+        headers=backend.auth_header(),
+        json={
+            "query_text": query,
+            "num_results": TOP_K,
+            "query_type": "HYBRID",
+            "columns": ["chunk_id", "source", "section", "provenance", "content"],
+            "filters_json": '{"high_signal": true}',
+        },
+        timeout=60,
     )
-    rows = (resp.result.data_array or []) if resp and resp.result else []
+    resp.raise_for_status()
+    rows = (resp.json().get("result") or {}).get("data_array") or []
     chunks, metas = [], []
     for row in rows:
         # requested columns in order; similarity score is the last element
@@ -283,11 +347,11 @@ def build_messages(query: str, chunks, metas):
 
 
 def generate(system: str, user: str) -> str:
-    w = get_workspace_client()
-    resp = w.api_client.do(
-        "POST",
-        "/ai-gateway/mlflow/v1/chat/completions",
-        body={
+    backend = get_backend()
+    resp = requests.post(
+        f"{backend.host}/ai-gateway/mlflow/v1/chat/completions",
+        headers={**backend.auth_header(), "Content-Type": "application/json"},
+        json={
             "model": CHAT_MODEL,
             "messages": [
                 {"role": "system", "content": system},
@@ -297,8 +361,17 @@ def generate(system: str, user: str) -> str:
             "temperature": 0.15,
             "top_p": 0.9,
         },
+        timeout=120,
     )
-    return resp["choices"][0]["message"]["content"]
+    resp.raise_for_status()
+    content = resp.json()["choices"][0]["message"]["content"]
+    # Reasoning models (e.g. qwen35) return message.content as a LIST of
+    # parts — join only the text parts; reasoning parts are internal.
+    if isinstance(content, list):
+        return " ".join(
+            part.get("text", "") for part in content if part.get("type") == "text"
+        ).strip()
+    return content
 
 
 def answer(query: str):
@@ -308,6 +381,37 @@ def answer(query: str):
     system, user = build_messages(query, chunks, metas)
     raw = generate(system, user)
     return clean(raw), metas
+
+
+# ---------------------------------------------------------------------------
+# Public-exposure hardening — rate limits + question cap.
+# Every visitor shares the career-rag-public SP's quota, so the app
+# defends itself. The global window is per app process: Streamlit
+# Community Cloud may run several replicas, each bounding its own traffic.
+# ---------------------------------------------------------------------------
+GENERIC_ERROR = ("Sorry — something went wrong on my end. "
+                 "Please try again in a moment.")
+
+
+@st.cache_resource(show_spinner=False)
+def _rate_state():
+    return {"global": []}
+
+
+def _check_rate_limit():
+    """Return a friendly limit message, or None if the question is allowed."""
+    now = time.time()
+    state = _rate_state()
+    state["global"] = [ts for ts in state["global"] if now - ts < 60]
+    if len(state["global"]) >= GLOBAL_MAX_PER_MINUTE:
+        return "The chatbot is busy right now — please try again in a minute."
+    sess = st.session_state
+    sess["n_questions"] = sess.get("n_questions", 0) + 1
+    if sess["n_questions"] > SESSION_MAX_QUESTIONS:
+        return ("You've reached this session's question limit "
+                f"({SESSION_MAX_QUESTIONS}). Refresh the page to start over.")
+    state["global"].append(now)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -321,29 +425,15 @@ st.caption(
 )
 
 with st.sidebar:
-    st.header("Diagnostics")
-    if st.button("Test model connection"):
-        try:
-            out = generate("You are a connectivity test.",
-                            "Reply with exactly: OK")
-            st.success(f"Model reachable. Reply: {out[:80]}")
-        except Exception as e:  # noqa: BLE001
-            st.error(f"Model call failed: {e}")
-    if st.button("Test retrieval"):
-        try:
-            chunks, metas = retrieve("skills")
-            if chunks:
-                st.success(f"Retrieved {len(chunks)} chunks.")
-            else:
-                st.warning("Index returned no chunks — has the ingest "
-                           "notebook been run?")
-        except Exception as e:  # noqa: BLE001
-            st.error(f"Retrieval failed: {e}")
-    if st.button("Embedding Model"):
-       st.write(f"{EMBED_MODEL}")
-      
-    if st.button("Chat Model"):
-       st.write(f"{CHAT_MODEL}")
+    st.header("About")
+    st.markdown(
+        f"**{AUTHOR_NAME} — Career Chatbot**\n\n"
+        "Ask about Karl's projects, skills, and experience. Answers come "
+        "only from their uploaded CV, publications, and project write-ups — "
+        "grounded retrieval, no guessing."
+    )
+    st.markdown("---")
+    st.caption(f"Questions are capped at {MAX_QUESTION_CHARS} characters.")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -362,15 +452,24 @@ for m in st.session_state.messages:
     _render(m["role"], m["content"], m.get("sources"))
 
 if prompt := st.chat_input("Ask about Karl's projects, skills, or experience..."):
+    prompt = prompt.strip()
     st.session_state.messages.append({"role": "user", "content": prompt})
     _render("user", prompt)
-    with st.chat_message("assistant"):
-        with st.spinner("Searching Karl's materials..."):
-            try:
-                reply, metas = answer(prompt)
-            except Exception as e:  # noqa: BLE001 — surface errors to the user
-                st.error(f"Something went wrong: {e}")
-                reply, metas = None, []
+
+    if len(prompt) > MAX_QUESTION_CHARS:
+        reply, metas = (
+            f"Please keep questions under {MAX_QUESTION_CHARS} characters.", []
+        )
+    elif (limit := _check_rate_limit()) is not None:
+        reply, metas = limit, []
+    else:
+        with st.chat_message("assistant"):
+            with st.spinner("Searching Karl's materials..."):
+                try:
+                    reply, metas = answer(prompt)
+                except Exception:  # noqa: BLE001 — details go to logs, never the UI
+                    traceback.print_exc()  # server/app log only
+                    reply, metas = GENERIC_ERROR, []
     if reply is not None:
         sources = [{"source": m["source"], "provenance": m["provenance"]} for m in metas]
         _render("assistant", reply, sources)
