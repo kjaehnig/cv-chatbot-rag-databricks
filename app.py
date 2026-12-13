@@ -41,7 +41,9 @@ PROVENANCE — attribution:
    employer/lab, answer ONLY from blocks whose provenance header names
    that employer.
 5. Education questions about the provenance of a degree should include the
-   awarding institution, and the year the degree was conferred.
+   awarding institution, and the year the degree was conferred. General questions
+   about 'degrees' (ex: 'when did Karl get their degrees') should be answered
+   by listing all of Karl's degrees from their resume.
 """
 
 FORMAT_RULES = """
