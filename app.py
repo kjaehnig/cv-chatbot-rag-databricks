@@ -40,6 +40,8 @@ PROVENANCE — attribution:
 4. ROLE-ANCHORED QUESTIONS — when asked what Karl did AT a specific
    employer/lab, answer ONLY from blocks whose provenance header names
    that employer.
+5. Education questions about the provenance of a degree should include the
+   awarding institution, and the year the degree was conferred.
 """
 
 FORMAT_RULES = """
