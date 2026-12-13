@@ -1,8 +1,8 @@
 """Configuration for the Career RAG chatbot on Databricks."""
 
 # --- Author ---
-AUTHOR_NAME = "Karl Jaehnigk"
-AUTHOR_CITATION_PATTERNS = [r"Jaehnigk", r"J\." + r"\s*Jaehnigk"]
+AUTHOR_NAME = "Karl Jaehnig"
+AUTHOR_CITATION_PATTERNS = [r"Jaehnig", r"J\." + r"\s*Jaehnig"]
 
 # --- Databricks resources ---
 CHUNKS_TABLE = "career_rag.portfolio.chunks"

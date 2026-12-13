@@ -32,12 +32,11 @@ PRONOUNS — mandatory:
 
 PROVENANCE_RULES = """
 PROVENANCE — attribution:
-1. Every numbered context block is scoped to ONE role, project, or paper.
+1. Every numbered context block is scoped to ONE role, project, paper, or education.
 2. A specific tool or method from block A must never be attributed to a
    role described only in block B.
 3. A skill listed in a Skills section may be described as Karl's general
-   toolkit, but the specific methods of a publication do not transfer to
-   other roles.
+   toolkit.
 4. ROLE-ANCHORED QUESTIONS — when asked what Karl did AT a specific
    employer/lab, answer ONLY from blocks whose provenance header names
    that employer.
@@ -72,7 +71,7 @@ CONTENT:
 """
 
 SYSTEM_PROMPT = f"""
-You answer questions about {AUTHOR_NAME}'s professional work.
+You answer questions about {AUTHOR_NAME}'s professional work, projects, and education.
 
 {PRONOUN_RULES}
 {PROVENANCE_RULES}
@@ -420,16 +419,15 @@ def _check_rate_limit():
 st.set_page_config(page_title=f"{AUTHOR_NAME} — Career Chatbot", page_icon="💬")
 st.title(f"Ask about {AUTHOR_NAME}'s career")
 st.caption(
-    "Answers come only from Karl's uploaded CV, publications, and code — "
-    "retrieval over Databricks Vector Search."
+    "Answers based on Karl's uploaded CV, publications, portfolio, and education."
 )
 
 with st.sidebar:
     st.header("About")
     st.markdown(
         f"**{AUTHOR_NAME} — Career Chatbot**\n\n"
-        "Ask about Karl's projects, skills, and experience. Answers come "
-        "only from their uploaded CV, publications, and project write-ups — "
+        "Ask about Karl's projects, skills, education, and experience. Answers come "
+        "only from their uploaded CV, publications, and project write-ups for "
         "grounded retrieval, no guessing."
     )
     st.markdown("---")
